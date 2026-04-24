@@ -1,0 +1,48 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# Windows
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Editors / IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace
+
+# Helm
+*.tgz
+charts/*/charts/
+charts/*/Chart.lock
+charts/*/tmpcharts/
+charts/*/requirements.lock
+
+# Local values / secrets
+values.local.yaml
+values.*.local.yaml
+*.local.yaml
+secrets.yaml
+*.dec.yaml
+*.pem
+*.key
+
+# Build / output
+dist/
+tmp/
+.tmp/
+*.log
+
+# helm-docs
+.helmdocsignore
