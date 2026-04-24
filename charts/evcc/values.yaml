@@ -1,0 +1,232 @@
+# Default values for evcc.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# -- Replica count for the deployment
+replicaCount: 1
+
+# -- Revision history limit for the deployment
+revisionHistoryLimit: 0
+
+# -- Specifies the deployment strategy used to replace old Pods by new ones, default: `RollingUpdate`
+deploymentStrategy:
+  type: RollingUpdate
+  # -- The maximum number of Pods that can be created over the desired number of Pods
+  maxSurge: 1
+  # -- The maximum number of Pods that can be unavailable during the update
+  maxUnavailable: 0
+
+image:
+  # -- The image registry to pull the image from
+  registry: docker.io
+  # -- The image repository to pull the image from
+  repository: evcc/evcc
+  # -- Overrides the image tag whose default is the chart appVersion
+  tag: ""
+  # -- Pull policy for the image
+  pullPolicy: IfNotPresent
+
+# -- The restart policy for the deployment
+restartPolicy: Always
+
+# -- The image pull secrets to use for pulling the image
+imagePullSecrets: [ ]
+
+# -- Override the chart name
+nameOverride: ""
+# -- Override the chart full name
+fullnameOverride: ""
+
+# -- EVCC configuration content (evcc.yaml)
+config: |
+  sss
+  EVCC config file
+
+externalSecrets:
+  # -- Whether to enable external secrets for the configmap
+  enabled: false
+  # -- Annotations to add to the external secret
+  annotations: { }
+  # -- Secret store reference
+  secretStoreRef:
+    name: ""
+    kind: ClusterSecretStore
+  # -- Refresh interval for the external secrets
+  refreshInterval: 30m
+  # -- Secrets to be loaded from the external secret store
+  data: [ ]
+    # - secretKey: mqtt_broker
+    #   remoteRef:
+  #     key: evcc/configmap
+  #     property: mqtt_broker
+
+# -- Service account
+serviceAccount:
+  # -- Specifies whether a service account should be created
+  create: false
+  # -- Automatically mount a ServiceAccount's API credentials?
+  automount: true
+  # -- Annotations to add to the service account
+  annotations: { }
+  # -- The name of the service account to use
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+# -- Annotations to add to the Pod
+podAnnotations: { }
+
+# -- Labels to add to the Pod
+podLabels: { }
+
+# -- PodSecurityContext to be set on the pod level
+podSecurityContext: { }
+# fsGroup: 2000
+
+# -- SecurityContext to be set on the container level
+securityContext:
+  # -- Capabilities to add or drop from the container
+  capabilities:
+    drop:
+      - ALL
+  # -- Whether the container should run as a non-root user
+  # runAsNonRoot: true
+  # # -- The UID to run the container as
+  # runAsUser: 30000
+  # # -- Configures whether the container can request additional privileges
+  allowPrivilegeEscalation: false
+
+# -- Service for the deployment
+service:
+  # -- Kubernetes service type
+  type: ClusterIP
+  # -- Kubernetes port where service is exposed
+  port: 80
+  # -- Desired LoadBalancer IP address (only used when service.type is LoadBalancer)
+  loadBalancerIP: ""
+  # -- Annotations for the service
+  annotations: { }
+  # -- Enable/disable specific ports in the service
+  ports:
+    # -- Enable mDNS port (5353/udp)
+    mdns:
+      enabled: true
+    # -- Enable EEBus port (4712/tcp)
+    eebus:
+      enabled: true
+    # -- Enable KEBA charger port (7090/udp)
+    keba:
+      enabled: true
+    # -- Enable OCPP charger port (8887/tcp)
+    ocpp:
+      enabled: true
+    # -- Enable Modbus UDP port (8899/udp)
+    modbusUdp:
+      enabled: true
+    # -- Enable SMA Energy Manager port (9522/udp)
+    sma:
+      enabled: true
+
+# -- Pod network configuration
+podNetwork:
+  # -- Use host network mode (useful for mDNS and local network device discovery)
+  # When enabled, pods will use the host's network namespace
+  hostNetwork: false
+
+# -- Ingress for the deployment
+ingress:
+  # -- Whether to enable ingress for the deployment
+  enabled: false
+  # -- The ingress class to use
+  className: ""
+  # -- Annotations for the ingress
+  annotations: { }
+  # -- The ingress rules to use
+  hosts:
+    - host: evcc.local
+      paths:
+        - path: /
+          pathType: ImplementationSpecific
+  # -- TLS configuration for the ingress
+  tls: [ ]
+  #  - secretName: evcc-tls
+  #    hosts:
+  #      - evcc.local
+
+# -- HTTPRoute for the deployment
+httproute:
+  # -- Whether to enable HTTPRoute for the deployment
+  enabled: false
+  # -- The hostnames to use for the HTTPRoute
+  hostnames:
+    - evcc.local
+  # -- The parent reference for the HTTPRoute
+  parentRef: { }
+  # -- Annotations for the HTTPRoute
+  annotations: { }
+  # -- The rules to use for the HTTPRoute
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+
+# -- Resources for the deployment
+resources:
+  limits:
+    cpu: 100m
+    memory: 256Mi
+  requests:
+    cpu: 10m
+    memory: 128Mi
+
+# -- The port that the container will listen on
+containerPort: 7070
+
+# -- Persistence configuration
+persistence:
+  # -- Whether to enable persistence for the deployment
+  enabled: false
+  # -- Use an existing PVC to persist data
+  existingClaim: ""
+  # -- The storage class to use for the persistent volume claim
+  storageClass: "-"
+  # -- The access mode to use for the persistent volume claim
+  accessMode: ReadWriteOnce
+  # -- The size of the persistent volume claim
+  size: 5Gi
+
+  # -- Path to the evcc database file inside the container
+  databasePath: /root/.evcc/evcc.db
+
+# -- Liveness probe for the deployment
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 10
+  timeoutSeconds: 5
+
+# -- Readiness probe for the deployment
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 10
+  timeoutSeconds: 5
+
+# -- Lifecycle hooks for the deployment (copy configmap data to correct location)
+lifecycle:
+  postStart:
+    exec:
+      command: [ "/bin/sh", "-c", "cp /etc/evcc/evcc.yaml /etc/evcc.yaml" ]
+
+# -- Additional volumes for the Deployment
+extraVolumes: [ ]
+# -- Additional volume mounts for the Deployment
+extraVolumeMounts: [ ]
+# -- NodeSelector to use for the deployment
+nodeSelector: { }
+# -- Tolerations to use for the deployment
+tolerations: [ ]
+# -- Affinity to use for the deployment
+affinity: { }
