@@ -4,9 +4,9 @@ A collection of Helm charts for self-hosted and home-lab applications, maintaine
 
 ## Available charts
 
-| Chart | Description | App Version |
-|-------|-------------|-------------|
-| [evcc](charts/evcc) | Electric vehicle charge controller with PV integration ([evcc.io](https://evcc.io/)) | 0.303.0 |
+| Chart | Description |
+|-------|-------------|
+| [evcc](charts/evcc) | Electric vehicle charge controller with PV integration ([evcc.io](https://evcc.io/)) |
 
 ## Usage
 
@@ -45,7 +45,7 @@ Each chart ships with a `values.yaml` documenting all configurable options, plus
 
 ## Requirements
 
-- [Helm](https://helm.sh/) 3.8+
+- [Helm](https://helm.sh/) 4+
 - A Kubernetes cluster (see each chart's `kubeVersion` for minimum supported version)
 
 ## Contributing
@@ -61,3 +61,7 @@ When contributing a change to a chart:
    helm-docs --chart-search-root=charts
    ```
 4. Run `helm lint charts/<chart-name>` before submitting.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
