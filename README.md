@@ -1,6 +1,6 @@
 # Ummon Helm Charts
 
-A collection of Helm charts for self-hosted and home-lab applications, maintained by [ummon](https://codeberg.org/ummon).
+A collection of Helm charts for self-hosted and home-lab applications, maintained by [ummon](https://github.com/ummon-v).
 
 ## Available charts
 
@@ -15,7 +15,7 @@ Add the chart repository (once published) or install directly from source.
 ### Install from source
 
 ```bash
-git clone https://codeberg.org/ummon/helm-charts.git
+git clone https://github.com/ummon-v/helm-charts.git
 cd helm-charts
 
 helm install my-release charts/<chart-name> \
@@ -50,7 +50,7 @@ Each chart ships with a `values.yaml` documenting all configurable options, plus
 
 ## Contributing
 
-Issues and pull requests are welcome on [Codeberg](https://codeberg.org/ummon/helm-charts).
+Issues and pull requests are welcome on [GitHub](https://github.com/ummon-v/helm-charts).
 
 When contributing a change to a chart:
 

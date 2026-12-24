@@ -10,12 +10,12 @@ EVCC - Sonnen tanken! Electric vehicle charge controller with PV integration (ev
 
 | Name | Email | Url |
 | ---- | ------ | --- |
-| ummon |  | <https://codeberg.org/ummon> |
+| ummon |  | <https://github.com/ummon-v> |
 
 ## Source Code
 
 * <https://github.com/evcc-io/evcc>
-* <https://codeberg.org/ummon/helm-charts>
+* <https://github.com/ummon-v/helm-charts>
 
 ## Requirements
 
