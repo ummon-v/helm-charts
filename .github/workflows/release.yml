@@ -1,0 +1,124 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      # Must match the default branch name; renaming the branch silently stops automatic releases.
+      - main
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release charts
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: require default branch
+        if: ${{ github.ref_name != github.event.repository.default_branch }}
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          echo "::error::release runs from ${DEFAULT_BRANCH}, got ${REF_NAME}"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+
+      - name: detect charts to release
+        id: plan
+        run: |
+          PUBLISH=""
+          for dir in charts/*/; do
+            [ -d "$dir" ] || continue
+            chart=$(basename "$dir")
+            name=$(awk '/^name:/{gsub(/"/,"",$2); print $2; exit}' "${dir}Chart.yaml")
+            version=$(awk '/^version:/{gsub(/"/,"",$2); print $2; exit}' "${dir}Chart.yaml")
+            if [ -z "$name" ] || [ -z "$version" ]; then
+              echo "::error::${dir}Chart.yaml is missing name or version"
+              exit 1
+            fi
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::${chart}: version '${version}' must be plain semver MAJOR.MINOR.PATCH (no prerelease or build suffixes)"
+              exit 1
+            fi
+            if ! [[ "$name" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
+              echo "::error::${chart}: name '${name}' must be a valid Helm chart name (lowercase letters, digits, hyphens)"
+              exit 1
+            fi
+            if [ "$chart" != "$name" ]; then
+              echo "::error::${chart}: directory name must match the chart name '${name}' in Chart.yaml"
+              exit 1
+            fi
+            TAGS=$(git tag --list "${name}-v*" --sort=-v:refname)
+            PREV_TAG=${TAGS%%$'\n'*}
+            if [ -z "$PREV_TAG" ]; then
+              echo "${chart}: no prior release, publishing ${version}"
+              PUBLISH="$PUBLISH $chart"
+              continue
+            fi
+            if git diff --quiet "$PREV_TAG" HEAD -- "charts/${chart}"; then
+              echo "${chart}: unchanged since ${PREV_TAG}, skipping"
+              continue
+            fi
+            if ! git cat-file -e "${PREV_TAG}:charts/${chart}/Chart.yaml" 2>/dev/null; then
+              echo "::error::${chart}: Chart.yaml missing at ${PREV_TAG}"
+              exit 1
+            fi
+            BASE=$(git show "${PREV_TAG}:charts/${chart}/Chart.yaml" | awk '/^version:/{gsub(/"/,"",$2); print $2; exit}')
+            if ! [[ "$BASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::${chart}: released version '${BASE}' at ${PREV_TAG} is not plain semver"
+              exit 1
+            fi
+            HIGHER=$(printf '%s\n%s\n' "$BASE" "$version" | sort -V | tail -1)
+            if [ "$HIGHER" = "$version" ] && [ "$version" != "$BASE" ]; then
+              echo "${chart}: ${BASE} -> ${version}, publishing"
+              PUBLISH="$PUBLISH $chart"
+            else
+              echo "::error::${chart} changed since ${PREV_TAG} but version is ${version} (released ${BASE}); bump version in Chart.yaml and merge again"
+              exit 1
+            fi
+          done
+          PUBLISH=$(printf '%s' "$PUBLISH" | xargs)
+          echo "charts to release: ${PUBLISH:-none}"
+          echo "charts=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+      - name: publish charts to OCI registry
+        if: ${{ steps.plan.outputs.charts != '' }}
+        env:
+          CHARTS: ${{ steps.plan.outputs.charts }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for chart in $CHARTS; do
+            helm lint "charts/${chart}"
+          done
+          echo "${GITHUB_TOKEN}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          for chart in $CHARTS; do
+            pkg=$(helm package "charts/${chart}" | sed -n 's/.*saved it to: //p')
+            helm push "$pkg" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
+          done
+
+      - name: tag and release charts
+        if: ${{ steps.plan.outputs.charts != '' }}
+        env:
+          CHARTS: ${{ steps.plan.outputs.charts }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for chart in $CHARTS; do
+            name=$(awk '/^name:/{gsub(/"/,"",$2); print $2; exit}' "charts/${chart}/Chart.yaml")
+            version=$(awk '/^version:/{gsub(/"/,"",$2); print $2; exit}' "charts/${chart}/Chart.yaml")
+            tag="${name}-v${version}"
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "$tag" --target "$GITHUB_SHA" --generate-notes
+          done

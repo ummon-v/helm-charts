@@ -8,7 +8,7 @@ kubeVersion: ">=1.25.0-0"
 home: https://evcc.io/
 sources:
   - https://github.com/evcc-io/evcc
-  - https://codeberg.org/ummon/helm-charts
+  - https://github.com/ummon-v/helm-charts
 keywords:
   - evcc
   - charging
@@ -19,7 +19,7 @@ keywords:
   - home-automation
 maintainers:
   - name: ummon
-    url: https://codeberg.org/ummon
+    url: https://github.com/ummon-v
 annotations:
   artifacthub.io/category: monitoring-logging
   artifacthub.io/license: MIT
@@ -29,4 +29,4 @@ annotations:
     - name: Documentation
       url: https://docs.evcc.io/
     - name: Chart Source
-      url: https://codeberg.org/ummon/helm-charts
+      url: https://github.com/ummon-v/helm-charts
