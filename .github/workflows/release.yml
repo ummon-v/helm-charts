@@ -1,0 +1,220 @@
+name: Release
+
+run-name: ${{ inputs.version && format('Release v{0}', inputs.version) || 'Plan release' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional manual override, semver without leading v (MAJOR.MINOR.PATCH). Leave empty to derive it from conventional commits since the last tag; the release then runs as a second run titled with the version."
+        required: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      charts: ${{ steps.plan.outputs.charts }}
+      dispatched: ${{ steps.plan.outputs.dispatched }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: plan release
+        id: plan
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$INPUT_VERSION"
+          [ "$REF_NAME" = "$DEFAULT_BRANCH" ] || {
+            echo "::error::run this workflow from the default branch ($DEFAULT_BRANCH), got '$REF_NAME'"
+            exit 1
+          }
+          # head -1 SIGPIPEs under bash -eo pipefail once the tag list outgrows the pipe buffer.
+          TAGS=$(git tag --list "v*" --sort=-v:refname)
+          PREV_TAG=${TAGS%%$'\n'*}
+          if [ -n "$PREV_TAG" ]; then
+            # Non-plain-semver tags would poison the arithmetic below.
+            [[ "$PREV_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+              echo "::error::latest tag $PREV_TAG is not plain semver (vMAJOR.MINOR.PATCH)"
+              exit 1
+            }
+            PREV="$PREV_TAG"
+          else
+            PREV=$(git rev-list --max-parents=0 HEAD)
+          fi
+          if [ -z "$VERSION" ]; then
+            if [ -z "$PREV_TAG" ]; then
+              # No tags yet (e.g. first release after a repo move): release the current chart version.
+              VERSION=$(grep -h '^version:' charts/*/Chart.yaml | awk '{print $2}' | sort -V | tail -1 || true)
+              [ -n "$VERSION" ] || VERSION="0.1.0"
+            else
+              LOG=$(git log "${PREV}..${SHA}" --format='%s%n%b')
+              if printf '%s' "$LOG" | grep -qE '^[a-zA-Z]+(\([^)]*\))?!:|^BREAKING CHANGE:'; then
+                BUMP=major
+              elif printf '%s' "$LOG" | grep -qE '^feat(\([^)]*\))?:'; then
+                BUMP=minor
+              else
+                BUMP=patch
+              fi
+              IFS=. read -r MAJOR MINOR PATCH <<< "${PREV_TAG#v}"
+              case "$BUMP" in
+                major) VERSION="$((MAJOR + 1)).0.0" ;;
+                minor) VERSION="$MAJOR.$((MINOR + 1)).0" ;;
+                patch) VERSION="$MAJOR.$MINOR.$((PATCH + 1))" ;;
+              esac
+              echo "derived next version from commits since $PREV: $VERSION"
+            fi
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::version must be semver without a leading v, got '$VERSION'"
+            exit 1
+          }
+          [ -z "$(git tag --list "v$VERSION")" ] || {
+            echo "::error::tag v$VERSION already exists"
+            exit 1
+          }
+          if [ -n "$PREV_TAG" ]; then
+            LATEST=$(printf '%s\n%s\n' "${PREV_TAG#v}" "$VERSION" | sort -V | tail -1)
+            [ "$LATEST" = "$VERSION" ] || {
+              echo "::error::version $VERSION is not newer than the latest tag $PREV_TAG"
+              exit 1
+            }
+          fi
+          # Never release a version lower than what the charts already claim.
+          MAX_CHART=$(grep -h '^version:' charts/*/Chart.yaml | awk '{print $2}' | sort -V | tail -1 || true)
+          if [ -n "$MAX_CHART" ]; then
+            HIGHEST=$(printf '%s\n%s\n' "$MAX_CHART" "$VERSION" | sort -V | tail -1)
+            [ "$HIGHEST" = "$VERSION" ] || {
+              echo "::error::version $VERSION is lower than the highest chart version $MAX_CHART in charts/*/Chart.yaml"
+              exit 1
+            }
+          fi
+          CHARTS=""
+          for chart in $(git diff --name-only "$PREV" "$SHA" -- charts/ | awk -F/ 'NF > 2 {print $2}' | sort -u); do
+            if [ -f "charts/${chart}/Chart.yaml" ]; then
+              CHARTS="$CHARTS $chart"
+            else
+              echo "skipping removed chart: $chart"
+            fi
+          done
+          CHARTS=$(printf '%s' "$CHARTS" | xargs)
+          if [ -z "$CHARTS" ]; then
+            echo "::error::no existing charts changed under charts/ since $PREV"
+            exit 1
+          fi
+          echo "changed charts: $CHARTS"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "charts=$CHARTS" >> "$GITHUB_OUTPUT"
+          echo "planned: v$VERSION, charts: $CHARTS"
+          if [ -z "$INPUT_VERSION" ]; then
+            gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f version="$VERSION" \
+              || { echo "::error::failed to dispatch the release run"; exit 1; }
+            echo "dispatched=true" >> "$GITHUB_OUTPUT"
+            echo "dispatched Release v$VERSION as a separate run so its title shows the version"
+          fi
+
+  chart:
+    needs: plan
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.dispatched != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHARTS: ${{ needs.plan.outputs.charts }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+
+      - name: install helm-docs
+        run: |
+          curl -fsSL -o /tmp/helm-docs_1.14.2_Linux_x86_64.tar.gz "https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz"
+          echo "a8cf72ada34fad93285ba2a452b38bdc5bd52cc9a571236244ec31022928d6cc  /tmp/helm-docs_1.14.2_Linux_x86_64.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/helm-docs-bin
+          tar -xzf /tmp/helm-docs_1.14.2_Linux_x86_64.tar.gz -C /tmp/helm-docs-bin helm-docs
+          echo "/tmp/helm-docs-bin" >> "$GITHUB_PATH"
+
+      - name: bump chart versions
+        run: |
+          for chart in $CHARTS; do
+            # appVersion tracks the upstream app version, not the release version.
+            sed -i "s/^version: .*/version: ${VERSION}/" "charts/${chart}/Chart.yaml"
+            # A bump that matched nothing must fail the release, not ship a stale version.
+            grep -qxF "version: ${VERSION}" "charts/${chart}/Chart.yaml" || {
+              echo "::error::version in charts/${chart}/Chart.yaml did not bump to ${VERSION}"
+              exit 1
+            }
+          done
+
+      - name: regenerate chart READMEs
+        run: helm-docs --chart-search-root=charts
+
+      - name: validate charts
+        run: |
+          for chart in $CHARTS; do
+            helm lint "charts/${chart}"
+            helm package "charts/${chart}"
+          done
+
+      - name: commit chart bump
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for chart in $CHARTS; do
+            git add "charts/${chart}"
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(chart): release v${VERSION}"
+            for i in 1 2 3; do
+              if git push; then exit 0; fi
+              git pull --rebase origin "$DEFAULT_BRANCH" || true
+              sleep 5
+            done
+            echo "::error::could not push chart bump to ${DEFAULT_BRANCH}"
+            exit 1
+          fi
+
+      - name: publish charts to OCI registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GITHUB_TOKEN}" | helm registry login ghcr.io \
+            -u "${GITHUB_ACTOR}" --password-stdin
+          for chart in $CHARTS; do
+            helm push "${chart}-${VERSION}.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
+          done
+
+      - name: create tag and GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # HEAD is the chart bump, so the tagged tree carries the released
+          # chart versions.
+          git tag "v${VERSION}"
+          git push origin "refs/tags/v${VERSION}"
+          gh release create "v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "v${VERSION}" \
+            --generate-notes
