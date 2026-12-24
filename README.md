@@ -10,7 +10,17 @@ A collection of Helm charts for self-hosted and home-lab applications, maintaine
 
 ## Usage
 
-Add the chart repository (once published) or install directly from source.
+Install from the OCI registry or directly from source.
+
+### Install from the OCI registry
+
+```bash
+helm install my-release oci://ghcr.io/ummon-v/charts/evcc \
+  --namespace <namespace> --create-namespace \
+  -f my-values.yaml
+```
+
+Charts are published by the [release workflow](.github/workflows/release.yml), dispatched manually from the Actions tab; it derives the next version from conventional commits since the last tag (or the current chart version when no tag exists yet). Pin a chart version with `--version <x.y.z>`.
 
 ### Install from source
 
@@ -54,13 +64,12 @@ Issues and pull requests are welcome on [GitHub](https://github.com/ummon-v/helm
 
 When contributing a change to a chart:
 
-1. Bump the chart `version` in `Chart.yaml` following [semver](https://semver.org/).
-2. Bump `appVersion` if the upstream application version changed.
-3. Regenerate the chart README with [helm-docs](https://github.com/norwoodj/helm-docs):
+1. Bump `appVersion` if the upstream application version changed. The chart `version` is derived from conventional commits and bumped by the [release workflow](.github/workflows/release.yml), not by hand.
+2. Regenerate the chart README with [helm-docs](https://github.com/norwoodj/helm-docs):
    ```bash
    helm-docs --chart-search-root=charts
    ```
-4. Run `helm lint charts/<chart-name>` before submitting.
+3. Run `helm lint charts/<chart-name>` before submitting.
 
 ## License
 
