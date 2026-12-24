@@ -20,7 +20,7 @@ helm install my-release oci://ghcr.io/ummon-v/charts/evcc \
   -f my-values.yaml
 ```
 
-Charts are published by the [release workflow](.github/workflows/release.yml), dispatched manually from the Actions tab; it derives the next version from conventional commits since the last tag (or the current chart version when no tag exists yet). Pin a chart version with `--version <x.y.z>`.
+Charts are published by the [release workflow](.github/workflows/release.yml), which runs when changes are merged into main and can also be dispatched manually from the Actions tab (from main). Each changed chart whose `version` in Chart.yaml is newer than its last release is published to the OCI registry and tagged `<chart>-v<version>` with a GitHub release; a changed chart without a version bump fails the run. Pin a chart version with `--version <x.y.z>`.
 
 ### Install from source
 
@@ -64,12 +64,13 @@ Issues and pull requests are welcome on [GitHub](https://github.com/ummon-v/helm
 
 When contributing a change to a chart:
 
-1. Bump `appVersion` if the upstream application version changed. The chart `version` is derived from conventional commits and bumped by the [release workflow](.github/workflows/release.yml), not by hand.
-2. Regenerate the chart README with [helm-docs](https://github.com/norwoodj/helm-docs):
+1. Bump the chart `version` in `Chart.yaml` following [semver](https://semver.org/) (plain `MAJOR.MINOR.PATCH`, no prerelease or build suffixes). The release workflow only publishes charts whose version is newer than their last release, and fails the run if a changed chart was not bumped.
+2. Bump `appVersion` if the upstream application version changed.
+3. Regenerate the chart README with [helm-docs](https://github.com/norwoodj/helm-docs):
    ```bash
    helm-docs --chart-search-root=charts
    ```
-3. Run `helm lint charts/<chart-name>` before submitting.
+4. Run `helm lint charts/<chart-name>` before submitting.
 
 ## License
 
